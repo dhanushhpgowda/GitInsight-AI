@@ -1,0 +1,8 @@
+flask
+requests
+python-dotenv
+sentence-transformers
+pymilvus
+psycopg2-binary
+groq
+tiktoken
