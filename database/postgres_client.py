@@ -1,7 +1,5 @@
 # database/postgres_client.py
 # PURPOSE: Handles all PostgreSQL operations.
-# We store chunk metadata here so we can do keyword search
-# and retrieve full content + file references later.
 
 import os
 import psycopg2
@@ -12,11 +10,6 @@ load_dotenv()
 
 
 def get_connection():
-    """
-    Creates and returns a PostgreSQL connection.
-    WHY: We create a fresh connection per operation to keep it simple.
-    In production you'd use a connection pool (e.g. psycopg2.pool).
-    """
     return psycopg2.connect(
         host=os.getenv("POSTGRES_HOST", "localhost"),
         port=os.getenv("POSTGRES_PORT", 5432),
@@ -27,14 +20,6 @@ def get_connection():
 
 
 def init_tables():
-    """
-    Creates the tables if they don't exist yet.
-    Call this once when the app starts.
-    
-    WHY TWO TABLES?
-    - repos: stores one row per repository (metadata)
-    - chunks: stores one row per chunk (content + file info)
-    """
     conn = get_connection()
     cur = conn.cursor()
 
@@ -69,7 +54,6 @@ def init_tables():
         );
     """)
 
-    # Index for fast keyword search on content
     cur.execute("""
         CREATE INDEX IF NOT EXISTS idx_chunks_repo
         ON chunks(repo_full_name);
@@ -83,10 +67,6 @@ def init_tables():
 
 def save_repo(repo_info: dict, owner: str, repo_name: str,
               total_files: int, total_chunks: int):
-    """
-    Saves or updates repo metadata in the repos table.
-    WHY: We track which repos have been indexed so we don't re-process them.
-    """
     conn = get_connection()
     cur = conn.cursor()
 
@@ -114,18 +94,12 @@ def save_repo(repo_info: dict, owner: str, repo_name: str,
 
 
 def save_chunks(chunks: list):
-    """
-    Bulk inserts all chunks into the chunks table.
-    WHY BULK INSERT: Much faster than inserting one by one.
-    execute_values() sends all rows in a single SQL statement.
-    """
     if not chunks:
         return
 
     conn = get_connection()
     cur = conn.cursor()
 
-    # Delete existing chunks for this repo first (re-indexing)
     repo_full_name = f"{chunks[0]['owner']}/{chunks[0]['repo_name']}"
     cur.execute("DELETE FROM chunks WHERE repo_full_name = %s", (repo_full_name,))
 
@@ -158,12 +132,6 @@ def save_chunks(chunks: list):
 
 
 def keyword_search(repo_full_name: str, query: str, limit: int = 5) -> list:
-    """
-    Searches chunks using PostgreSQL full-text search.
-    WHY: Semantic search is great for meaning, but sometimes you want
-    exact keyword matches (function names, variable names, etc.).
-    Combining both = Hybrid RAG (Day 4).
-    """
     conn = get_connection()
     cur = conn.cursor()
 
@@ -195,10 +163,6 @@ def keyword_search(repo_full_name: str, query: str, limit: int = 5) -> list:
 
 
 def get_repo(repo_full_name: str) -> dict | None:
-    """
-    Fetches repo metadata from PostgreSQL.
-    Used to check if a repo is already indexed.
-    """
     conn = get_connection()
     cur = conn.cursor()
 
@@ -221,3 +185,44 @@ def get_repo(repo_full_name: str) -> dict | None:
         "language": row[4], "stars": row[5],
         "total_files": row[6], "total_chunks": row[7]
     }
+
+
+# ── NEW FUNCTION — DAY 4 ──────────────────────────────────
+def fetch_chunks_by_ids(chunk_ids: list) -> list:
+    """
+    Fetches full chunk content from PostgreSQL using chunk_ids.
+    
+    WHY: Milvus only stores chunk_id + file_path for vector search.
+    The actual content lives in PostgreSQL.
+    We use this to retrieve full content after semantic search.
+    """
+    if not chunk_ids:
+        return []
+
+    conn = get_connection()
+    cur = conn.cursor()
+
+    # Use ANY for efficient batch lookup
+    cur.execute("""
+        SELECT chunk_id, file_path, file_name, raw_content,
+               start_line, end_line
+        FROM chunks
+        WHERE chunk_id = ANY(%s);
+    """, (chunk_ids,))
+
+    rows = cur.fetchall()
+    cur.close()
+    conn.close()
+
+    return [
+        {
+            "chunk_id": r[0],
+            "file_path": r[1],
+            "file_name": r[2],
+            "raw_content": r[3],
+            "start_line": r[4],
+            "end_line": r[5],
+            "source": "semantic"
+        }
+        for r in rows
+    ]

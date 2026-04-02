@@ -2,11 +2,12 @@
 from flask import Flask, request, jsonify
 from services.github_service import fetch_repository
 from services.chunker_service import chunk_repository
-from services.embedding_service import embed_chunks          # ← NEW
-from database.postgres_client import (                       # ← NEW
+from services.embedding_service import embed_chunks
+from services.rag_service import chat_with_repo                  # ← NEW
+from database.postgres_client import (
     init_tables, save_repo, save_chunks, get_repo
 )
-from database.milvus_client import init_collection, save_embeddings  # ← NEW
+from database.milvus_client import init_collection, save_embeddings
 
 app = Flask(__name__)
 
@@ -17,7 +18,7 @@ init_collection()
 
 @app.route("/")
 def index():
-    return jsonify({"message": "GitInsight AI is running ✅", "version": "Day 3"})
+    return jsonify({"message": "GitInsight AI is running ✅", "version": "Day 4"})
 
 
 @app.route("/api/fetch-repo", methods=["POST"])
@@ -66,30 +67,18 @@ def chunk_repo():
         return jsonify({"error": f"Unexpected error: {str(e)}"}), 500
 
 
-# ── NEW ROUTE — DAY 3 ──────────────────────────────────────
 @app.route("/api/index-repo", methods=["POST"])
 def index_repo():
-    """
-    POST /api/index-repo
-    Body: { "url": "https://github.com/owner/repo" }
-
-    Full pipeline: Fetch → Chunk → Embed → Store in Milvus + PostgreSQL
-    This is the main ingestion endpoint. Day 4 will query from this.
-    """
     data = request.get_json()
     if not data or "url" not in data:
         return jsonify({"error": "Missing 'url' in request body"}), 400
-
     github_url = data["url"].strip()
-
     try:
-        # Step 1: Fetch
         print("[Pipeline] Step 1: Fetching repo...")
         fetch_result = fetch_repository(github_url)
         owner = fetch_result["owner"]
         repo_name = fetch_result["repo"]
 
-        # Check if already indexed
         existing = get_repo(f"{owner}/{repo_name}")
         if existing:
             return jsonify({
@@ -99,16 +88,13 @@ def index_repo():
                 "already_indexed": True
             })
 
-        # Step 2: Chunk
         print("[Pipeline] Step 2: Chunking...")
         chunk_result = chunk_repository(fetch_result)
         chunks = chunk_result["chunks"]
 
-        # Step 3: Embed
         print("[Pipeline] Step 3: Generating embeddings...")
         embeddings = embed_chunks(chunks)
 
-        # Step 4: Store in PostgreSQL
         print("[Pipeline] Step 4: Saving to PostgreSQL...")
         save_repo(
             repo_info=fetch_result["repo_info"],
@@ -119,7 +105,6 @@ def index_repo():
         )
         save_chunks(chunks)
 
-        # Step 5: Store in Milvus
         print("[Pipeline] Step 5: Saving to Milvus...")
         save_embeddings(chunks, embeddings)
 
@@ -136,6 +121,54 @@ def index_repo():
         return jsonify({"error": str(e)}), 400
     except Exception as e:
         return jsonify({"error": f"Unexpected error: {str(e)}"}), 500
+
+
+# ── NEW ROUTE — DAY 4 ──────────────────────────────────────
+@app.route("/api/chat", methods=["POST"])
+def chat():
+    """
+    POST /api/chat
+    Body: {
+        "query": "How does Flask handle routing?",
+        "repo_full_name": "pallets/flask"
+    }
+
+    Runs hybrid RAG and returns answer + file references.
+    Day 5 will add architecture + README generation on top.
+    """
+    data = request.get_json()
+
+    if not data or "query" not in data or "repo_full_name" not in data:
+        return jsonify({
+            "error": "Missing 'query' or 'repo_full_name' in request body"
+        }), 400
+
+    query = data["query"].strip()
+    repo_full_name = data["repo_full_name"].strip()
+
+    if not query:
+        return jsonify({"error": "Query cannot be empty"}), 400
+
+    # Check repo is indexed
+    repo = get_repo(repo_full_name)
+    if not repo:
+        return jsonify({
+            "error": f"Repo '{repo_full_name}' is not indexed yet. "
+                     f"Call /api/index-repo first."
+        }), 404
+
+    try:
+        result = chat_with_repo(query, repo_full_name)
+        return jsonify({
+            "success": True,
+            "query": query,
+            "answer": result["answer"],
+            "file_references": result["file_references"],
+            "chunks_used": result["chunks_used"]
+        })
+
+    except Exception as e:
+        return jsonify({"error": f"Chat error: {str(e)}"}), 500
 
 
 if __name__ == "__main__":
