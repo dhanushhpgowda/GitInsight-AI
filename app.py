@@ -3,7 +3,12 @@ from flask import Flask, request, jsonify
 from services.github_service import fetch_repository
 from services.chunker_service import chunk_repository
 from services.embedding_service import embed_chunks
-from services.rag_service import chat_with_repo                  # ← NEW
+from services.rag_service import chat_with_repo
+from services.advanced_service import (                          # ← NEW
+    generate_architecture_explanation,
+    generate_readme,
+    format_chat_response
+)
 from database.postgres_client import (
     init_tables, save_repo, save_chunks, get_repo
 )
@@ -11,14 +16,13 @@ from database.milvus_client import init_collection, save_embeddings
 
 app = Flask(__name__)
 
-# Initialize DB tables when app starts
 init_tables()
 init_collection()
 
 
 @app.route("/")
 def index():
-    return jsonify({"message": "GitInsight AI is running ✅", "version": "Day 4"})
+    return jsonify({"message": "GitInsight AI is running ✅", "version": "Day 5"})
 
 
 @app.route("/api/fetch-repo", methods=["POST"])
@@ -123,21 +127,9 @@ def index_repo():
         return jsonify({"error": f"Unexpected error: {str(e)}"}), 500
 
 
-# ── NEW ROUTE — DAY 4 ──────────────────────────────────────
 @app.route("/api/chat", methods=["POST"])
 def chat():
-    """
-    POST /api/chat
-    Body: {
-        "query": "How does Flask handle routing?",
-        "repo_full_name": "pallets/flask"
-    }
-
-    Runs hybrid RAG and returns answer + file references.
-    Day 5 will add architecture + README generation on top.
-    """
     data = request.get_json()
-
     if not data or "query" not in data or "repo_full_name" not in data:
         return jsonify({
             "error": "Missing 'query' or 'repo_full_name' in request body"
@@ -149,26 +141,85 @@ def chat():
     if not query:
         return jsonify({"error": "Query cannot be empty"}), 400
 
-    # Check repo is indexed
     repo = get_repo(repo_full_name)
     if not repo:
         return jsonify({
-            "error": f"Repo '{repo_full_name}' is not indexed yet. "
-                     f"Call /api/index-repo first."
+            "error": f"Repo '{repo_full_name}' is not indexed yet."
         }), 404
 
     try:
         result = chat_with_repo(query, repo_full_name)
+        # Use improved formatter from Day 5
+        formatted = format_chat_response(
+            result["answer"],
+            result["file_references"]
+        )
         return jsonify({
             "success": True,
             "query": query,
-            "answer": result["answer"],
-            "file_references": result["file_references"],
+            "answer": formatted["answer"],
+            "file_references": formatted["file_references"],
+            "total_references": formatted["total_references"],
             "chunks_used": result["chunks_used"]
         })
-
     except Exception as e:
         return jsonify({"error": f"Chat error: {str(e)}"}), 500
+
+
+# ── NEW ROUTES — DAY 5 ─────────────────────────────────────
+
+@app.route("/api/architecture", methods=["POST"])
+def architecture():
+    """
+    POST /api/architecture
+    Body: { "repo_full_name": "pallets/flask" }
+
+    Returns a detailed architecture explanation of the repo.
+    """
+    data = request.get_json()
+    if not data or "repo_full_name" not in data:
+        return jsonify({"error": "Missing 'repo_full_name'"}), 400
+
+    repo_full_name = data["repo_full_name"].strip()
+
+    repo = get_repo(repo_full_name)
+    if not repo:
+        return jsonify({
+            "error": f"Repo '{repo_full_name}' is not indexed yet."
+        }), 404
+
+    try:
+        result = generate_architecture_explanation(repo_full_name)
+        return jsonify({"success": True, **result})
+    except Exception as e:
+        return jsonify({"error": f"Architecture error: {str(e)}"}), 500
+
+
+@app.route("/api/generate-readme", methods=["POST"])
+def generate_readme_route():
+    """
+    POST /api/generate-readme
+    Body: { "repo_full_name": "pallets/flask" }
+
+    Generates a professional README.md for the repo.
+    """
+    data = request.get_json()
+    if not data or "repo_full_name" not in data:
+        return jsonify({"error": "Missing 'repo_full_name'"}), 400
+
+    repo_full_name = data["repo_full_name"].strip()
+
+    repo = get_repo(repo_full_name)
+    if not repo:
+        return jsonify({
+            "error": f"Repo '{repo_full_name}' is not indexed yet."
+        }), 404
+
+    try:
+        result = generate_readme(repo_full_name)
+        return jsonify({"success": True, **result})
+    except Exception as e:
+        return jsonify({"error": f"README generation error: {str(e)}"}), 500
 
 
 if __name__ == "__main__":
