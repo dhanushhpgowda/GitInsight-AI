@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}Chat — GitInsight AI{% endblock %}
+
+{% block content %}
+<div class="chat-layout">
+
+    <!-- SIDEBAR -->
+    <aside class="sidebar">
+        <div class="sidebar-header">
+            <div class="repo-badge">
+                <span class="repo-icon">⬡</span>
+                <span class="repo-name" id="repoName">{{ repo_full_name }}</span>
+            </div>
+        </div>
+
+        <div class="sidebar-actions">
+            <button class="action-btn" onclick="generateArchitecture()">
+                <span class="action-icon">🏗️</span>
+                <span>Architecture</span>
+            </button>
+            <button class="action-btn" onclick="generateReadme()">
+                <span class="action-icon">📄</span>
+                <span>Generate README</span>
+            </button>
+        </div>
+
+        <div class="sidebar-section">
+            <div class="sidebar-label">Suggested Questions</div>
+            <div class="suggestions">
+                <button class="suggestion-chip" onclick="askSuggestion(this)">
+                    How is this project structured?
+                </button>
+                <button class="suggestion-chip" onclick="askSuggestion(this)">
+                    What are the main entry points?
+                </button>
+                <button class="suggestion-chip" onclick="askSuggestion(this)">
+                    What design patterns are used?
+                </button>
+                <button class="suggestion-chip" onclick="askSuggestion(this)">
+                    How does authentication work?
+                </button>
+                <button class="suggestion-chip" onclick="askSuggestion(this)">
+                    What are the core dependencies?
+                </button>
+            </div>
+        </div>
+
+        <div class="sidebar-footer">
+            <a href="/" class="back-link">← Analyze another repo</a>
+        </div>
+    </aside>
+
+    <!-- MAIN CHAT -->
+    <div class="chat-main">
+        <div class="chat-messages" id="chatMessages">
+            <div class="welcome-message">
+                <div class="welcome-icon">⬡</div>
+                <h2>Ready to explore <span class="accent">{{ repo_full_name }}</span></h2>
+                <p>Ask me anything about this repository — architecture, functions, patterns, or specific files.</p>
+            </div>
+        </div>
+
+        <div class="chat-input-area">
+            <div class="chat-input-wrapper">
+                <textarea
+                    id="queryInput"
+                    class="chat-input"
+                    placeholder="Ask anything about this repository..."
+                    rows="1"
+                    onkeydown="handleKeyDown(event)"
+                ></textarea>
+                <button class="send-btn" id="sendBtn" onclick="sendMessage()">
+                    <span>↑</span>
+                </button>
+            </div>
+            <div class="input-hint">Press Enter to send · Shift+Enter for new line</div>
+        </div>
+    </div>
+
+</div>
+
+<!-- MODAL for Architecture / README -->
+<div class="modal-overlay" id="modalOverlay" onclick="closeModal()">
+    <div class="modal" onclick="event.stopPropagation()">
+        <div class="modal-header">
+            <h3 id="modalTitle">Output</h3>
+            <button class="modal-close" onclick="closeModal()">✕</button>
+        </div>
+        <div class="modal-body" id="modalBody"></div>
+    </div>
+</div>
+{% endblock %}

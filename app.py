@@ -1,10 +1,11 @@
 # app.py
-from flask import Flask, request, jsonify
+from flask import Flask, request, jsonify, render_template, session
+import os
 from services.github_service import fetch_repository
 from services.chunker_service import chunk_repository
 from services.embedding_service import embed_chunks
 from services.rag_service import chat_with_repo
-from services.advanced_service import (                          # ← NEW
+from services.advanced_service import (
     generate_architecture_explanation,
     generate_readme,
     format_chat_response
@@ -15,15 +16,26 @@ from database.postgres_client import (
 from database.milvus_client import init_collection, save_embeddings
 
 app = Flask(__name__)
+app.secret_key = os.urandom(24)
 
 init_tables()
 init_collection()
 
 
+# ── PAGE ROUTES ────────────────────────────────────────────
+
 @app.route("/")
 def index():
-    return jsonify({"message": "GitInsight AI is running ✅", "version": "Day 5"})
+    return render_template("index.html")
 
+
+@app.route("/chat")
+def chat_page():
+    repo_full_name = request.args.get("repo", "")
+    return render_template("chat.html", repo_full_name=repo_full_name)
+
+
+# ── API ROUTES ─────────────────────────────────────────────
 
 @app.route("/api/fetch-repo", methods=["POST"])
 def fetch_repo():
@@ -149,7 +161,6 @@ def chat():
 
     try:
         result = chat_with_repo(query, repo_full_name)
-        # Use improved formatter from Day 5
         formatted = format_chat_response(
             result["answer"],
             result["file_references"]
@@ -166,28 +177,17 @@ def chat():
         return jsonify({"error": f"Chat error: {str(e)}"}), 500
 
 
-# ── NEW ROUTES — DAY 5 ─────────────────────────────────────
-
 @app.route("/api/architecture", methods=["POST"])
 def architecture():
-    """
-    POST /api/architecture
-    Body: { "repo_full_name": "pallets/flask" }
-
-    Returns a detailed architecture explanation of the repo.
-    """
     data = request.get_json()
     if not data or "repo_full_name" not in data:
         return jsonify({"error": "Missing 'repo_full_name'"}), 400
-
     repo_full_name = data["repo_full_name"].strip()
-
     repo = get_repo(repo_full_name)
     if not repo:
         return jsonify({
             "error": f"Repo '{repo_full_name}' is not indexed yet."
         }), 404
-
     try:
         result = generate_architecture_explanation(repo_full_name)
         return jsonify({"success": True, **result})
@@ -197,24 +197,15 @@ def architecture():
 
 @app.route("/api/generate-readme", methods=["POST"])
 def generate_readme_route():
-    """
-    POST /api/generate-readme
-    Body: { "repo_full_name": "pallets/flask" }
-
-    Generates a professional README.md for the repo.
-    """
     data = request.get_json()
     if not data or "repo_full_name" not in data:
         return jsonify({"error": "Missing 'repo_full_name'"}), 400
-
     repo_full_name = data["repo_full_name"].strip()
-
     repo = get_repo(repo_full_name)
     if not repo:
         return jsonify({
             "error": f"Repo '{repo_full_name}' is not indexed yet."
         }), 404
-
     try:
         result = generate_readme(repo_full_name)
         return jsonify({"success": True, **result})

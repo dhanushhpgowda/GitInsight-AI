@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}GitInsight AI — Chat with any GitHub Repo{% endblock %}
+
+{% block content %}
+<section class="hero">
+    <div class="hero-bg">
+        <div class="grid-overlay"></div>
+    </div>
+
+    <div class="hero-content">
+        <div class="hero-badge">Powered by Groq + Milvus</div>
+        <h1 class="hero-title">
+            Understand any<br>
+            <span class="accent-text">GitHub Repository</span><br>
+            instantly.
+        </h1>
+        <p class="hero-subtitle">
+            Drop a GitHub URL. Ask anything about the code.<br>
+            Get answers with exact file references in seconds.
+        </p>
+
+        <div class="input-card">
+            <div class="input-group">
+                <span class="input-icon">⬡</span>
+                <input
+                    type="text"
+                    id="repoUrl"
+                    class="repo-input"
+                    placeholder="https://github.com/owner/repository"
+                    autocomplete="off"
+                />
+            </div>
+
+            <button id="indexBtn" class="btn-primary" onclick="handleIndex()">
+                <span id="btnText">Analyze Repository</span>
+                <span id="btnIcon">→</span>
+            </button>
+
+            <div id="statusArea" class="status-area hidden">
+                <div class="status-steps">
+                    <div class="step" id="step1">
+                        <span class="step-dot"></span>
+                        <span>Fetching files from GitHub</span>
+                    </div>
+                    <div class="step" id="step2">
+                        <span class="step-dot"></span>
+                        <span>Chunking & preprocessing</span>
+                    </div>
+                    <div class="step" id="step3">
+                        <span class="step-dot"></span>
+                        <span>Generating embeddings</span>
+                    </div>
+                    <div class="step" id="step4">
+                        <span class="step-dot"></span>
+                        <span>Storing in vector database</span>
+                    </div>
+                </div>
+            </div>
+
+            <div id="errorArea" class="error-area hidden"></div>
+        </div>
+
+        <div class="features-row">
+            <div class="feature-chip">🔍 Hybrid Search</div>
+            <div class="feature-chip">🧠 RAG Pipeline</div>
+            <div class="feature-chip">📁 File Citations</div>
+            <div class="feature-chip">⚡ Groq LLM</div>
+        </div>
+    </div>
+</section>
+
+<section class="how-it-works">
+    <h2 class="section-title">How it works</h2>
+    <div class="steps-grid">
+        <div class="step-card">
+            <div class="step-number">01</div>
+            <h3>Paste URL</h3>
+            <p>Drop any public GitHub repository URL into the input field</p>
+        </div>
+        <div class="step-card">
+            <div class="step-number">02</div>
+            <h3>AI Indexes</h3>
+            <p>We fetch, chunk and embed all code files into a vector database</p>
+        </div>
+        <div class="step-card">
+            <div class="step-number">03</div>
+            <h3>Ask Anything</h3>
+            <p>Chat with the repo — get answers with exact file references</p>
+        </div>
+    </div>
+</section>
+{% endblock %}
