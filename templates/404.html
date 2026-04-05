@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}404 — Page Not Found | GitInsight AI{% endblock %}
+
+{% block content %}
+<div class="error-page">
+    <div class="error-content">
+        <div class="error-glitch" data-text="404">404</div>
+        <h1 class="error-title">Repository Not Found</h1>
+        <p class="error-subtitle">
+            Looks like this page got lost in the codebase.<br>
+            The repo you're looking for doesn't exist here.
+        </p>
+        <div class="error-actions">
+            <a href="/" class="btn-primary" style="text-decoration:none;display:inline-flex;width:auto;padding:0.85rem 2rem">
+                <span>← Back to Home</span>
+            </a>
+        </div>
+        <div class="error-code-block">
+            <span class="code-comment"># GitInsight AI</span><br>
+            <span class="code-keyword">raise</span>
+            <span class="code-error"> PageNotFoundError</span>
+            <span class="code-string">("This page does not exist")</span>
+        </div>
+    </div>
+</div>
+{% endblock %}

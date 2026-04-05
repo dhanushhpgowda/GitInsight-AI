@@ -1,7 +1,4 @@
 // static/js/main.js
-// PURPOSE: Handles all frontend interactions
-// Index page: repo indexing with progress steps
-// Chat page: sending messages, displaying responses, file references
 
 const REPO_KEY = "gitinsight_repo";
 
@@ -19,38 +16,34 @@ async function handleIndex() {
     const btnText = document.getElementById("btnText");
     const btnIcon = document.getElementById("btnIcon");
 
-    // Disable button + show steps
     btn.disabled = true;
     btnText.textContent = "Analyzing...";
     btnIcon.textContent = "⟳";
     hideError();
     showStatus();
-
-    // Animate steps one by one
     activateStep("step1");
 
     try {
-        const response = await fetch("/api/index-repo", {
+        // Start the actual request
+        const fetchPromise = fetch("/api/index-repo", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ url })
         });
 
-        // Simulate step progression for UX
-        setTimeout(() => activateStep("step2"), 800);
-        setTimeout(() => activateStep("step3"), 2000);
-        setTimeout(() => activateStep("step4"), 4000);
+        // Animate steps for UX while waiting
+        setTimeout(() => activateStep("step2"), 1500);
+        setTimeout(() => activateStep("step3"), 4000);
+        setTimeout(() => activateStep("step4"), 7000);
 
+        const response = await fetchPromise;
         const data = await response.json();
 
-        if (!response.ok) {
-            throw new Error(data.error || "Something went wrong");
-        }
+        if (!response.ok) throw new Error(data.error || "Something went wrong");
 
-        // Mark all steps done
+        // All done
         ["step1","step2","step3","step4"].forEach(s => doneStep(s));
 
-        // Extract owner/repo and redirect to chat
         const repoFullName = extractRepoName(url);
         localStorage.setItem(REPO_KEY, repoFullName);
 
@@ -68,35 +61,25 @@ async function handleIndex() {
 }
 
 function extractRepoName(url) {
-    // https://github.com/owner/repo → owner/repo
     return url.replace("https://github.com/", "").replace(/\/$/, "").split("/").slice(0,2).join("/");
 }
 
-function showStatus() {
-    document.getElementById("statusArea")?.classList.remove("hidden");
-}
-
-function hideStatus() {
-    document.getElementById("statusArea")?.classList.add("hidden");
-}
+function showStatus() { document.getElementById("statusArea")?.classList.remove("hidden"); }
+function hideStatus() { document.getElementById("statusArea")?.classList.add("hidden"); }
 
 function showError(msg) {
     const el = document.getElementById("errorArea");
-    if (el) { el.textContent = msg; el.classList.remove("hidden"); }
+    if (el) { el.textContent = "⚠ " + msg; el.classList.remove("hidden"); }
 }
 
-function hideError() {
-    document.getElementById("errorArea")?.classList.add("hidden");
-}
+function hideError() { document.getElementById("errorArea")?.classList.add("hidden"); }
 
 function activateStep(id) {
-    const el = document.getElementById(id);
-    if (!el) return;
-    // Mark previous steps as done
     const steps = ["step1","step2","step3","step4"];
     const idx = steps.indexOf(id);
     steps.slice(0, idx).forEach(s => doneStep(s));
-    el.classList.add("active");
+    const el = document.getElementById(id);
+    if (el) el.classList.add("active");
 }
 
 function doneStep(id) {
@@ -104,15 +87,58 @@ function doneStep(id) {
     if (!el) return;
     el.classList.remove("active");
     el.classList.add("done");
-    const dot = el.querySelector(".step-dot");
-    if (dot) dot.textContent = "";
 }
 
-// Allow pressing Enter on input to trigger index
 document.getElementById("repoUrl")?.addEventListener("keydown", (e) => {
     if (e.key === "Enter") handleIndex();
 });
 
+// ── LOAD INDEXED REPOS ON HOME PAGE ──────────────────────
+
+async function loadIndexedRepos() {
+    const container = document.getElementById("indexedRepos");
+    if (!container) return;
+
+    try {
+        const response = await fetch("/api/list-repos");
+        const data = await response.json();
+
+        if (!data.repos || data.repos.length === 0) {
+            container.innerHTML = `
+                <p style="color:var(--text-dim);font-size:0.85rem;text-align:center;padding:1rem 0">
+                    No repositories indexed yet
+                </p>`;
+            return;
+        }
+
+        container.innerHTML = data.repos.map(repo => `
+            <div class="repo-card" onclick="goToChat('${repo.full_name}')">
+                <div class="repo-card-header">
+                    <span class="repo-card-name">⬡ ${repo.full_name}</span>
+                    <span class="repo-card-lang">${repo.language}</span>
+                </div>
+                <p class="repo-card-desc">${repo.description.slice(0, 80)}${repo.description.length > 80 ? '...' : ''}</p>
+                <div class="repo-card-stats">
+                    <span>📄 ${repo.total_files} files</span>
+                    <span>🧩 ${repo.total_chunks} chunks</span>
+                    <span>⭐ ${repo.stars}</span>
+                </div>
+            </div>
+        `).join("");
+
+    } catch (err) {
+        console.error("Failed to load repos:", err);
+    }
+}
+
+function goToChat(repoFullName) {
+    window.location.href = `/chat?repo=${encodeURIComponent(repoFullName)}`;
+}
+
+// Load repos when home page loads
+if (document.getElementById("indexedRepos")) {
+    loadIndexedRepos();
+}
 
 // ── CHAT PAGE ────────────────────────────────────────────
 
@@ -130,21 +156,15 @@ async function sendMessage() {
     const query = input?.value?.trim();
     if (!query || !repoFullName) return;
 
-    // Clear input + auto-resize
     input.value = "";
     input.style.height = "auto";
 
-    // Remove welcome message
     const welcome = document.querySelector(".welcome-message");
     if (welcome) welcome.remove();
 
-    // Add user message
     appendMessage("user", query);
-
-    // Add thinking indicator
     const thinkingId = appendThinking();
 
-    // Disable send button
     const sendBtn = document.getElementById("sendBtn");
     if (sendBtn) sendBtn.disabled = true;
 
@@ -159,14 +179,14 @@ async function sendMessage() {
         removeThinking(thinkingId);
 
         if (!response.ok) {
-            appendMessage("ai", `Error: ${data.error}`);
+            appendAIMessage(`Error: ${data.error}`, []);
         } else {
             appendAIMessage(data.answer, data.file_references || []);
         }
 
     } catch (err) {
         removeThinking(thinkingId);
-        appendMessage("ai", `Connection error: ${err.message}`);
+        appendAIMessage(`Connection error: ${err.message}`, []);
     } finally {
         if (sendBtn) sendBtn.disabled = false;
         input.focus();
@@ -199,7 +219,7 @@ function appendAIMessage(answer, fileRefs) {
             <span class="ref-badge" title="${ref.file_path} · Lines ${ref.lines}">
                 <span class="ref-icon">📄</span>
                 ${ref.file_name}
-                <span style="opacity:0.5; font-size:0.7em">${ref.lines}</span>
+                <span class="ref-lines">:${ref.lines}</span>
             </span>
         `).join("");
 
@@ -243,9 +263,7 @@ function appendThinking() {
     return id;
 }
 
-function removeThinking(id) {
-    document.getElementById(id)?.remove();
-}
+function removeThinking(id) { document.getElementById(id)?.remove(); }
 
 function scrollToBottom() {
     const container = document.getElementById("chatMessages");
@@ -260,31 +278,36 @@ function askSuggestion(btn) {
     }
 }
 
-// ── TEXT FORMATTING ──────────────────────────────────────
+// ── TEXT FORMATTING ───────────────────────────────────────
 
 function formatText(text) {
-    // Convert markdown-like formatting to HTML
     return text
         // Code blocks ```lang\ncode\n```
         .replace(/```[\w]*\n?([\s\S]*?)```/g, '<pre><code>$1</code></pre>')
-        // Inline code `code`
+        // Inline code
         .replace(/`([^`]+)`/g, '<code>$1</code>')
-        // Bold **text**
+        // Markdown links [text](url) → just show text
+        .replace(/\[([^\]]+)\]\([^)]+\)/g, '<span style="color:var(--accent-2)">$1</span>')
+        // Bold
         .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
-        // Headers ### text
-        .replace(/^### (.+)$/gm, '<strong style="font-size:1.05em;display:block;margin:0.75em 0 0.25em">$1</strong>')
+        // H3
+        .replace(/^### (.+)$/gm, '<strong style="font-size:1.05em;display:block;margin:0.75em 0 0.25em;color:var(--text)">$1</strong>')
+        // H2
         .replace(/^## (.+)$/gm, '<strong style="font-size:1.1em;display:block;margin:1em 0 0.25em;color:var(--accent)">$1</strong>')
+        // H1
         .replace(/^# (.+)$/gm, '<strong style="font-size:1.2em;display:block;margin:1em 0 0.5em;color:var(--accent)">$1</strong>')
         // Bullet points
-        .replace(/^\* (.+)$/gm, '<span style="display:block;padding-left:1em">• $1</span>')
-        .replace(/^- (.+)$/gm, '<span style="display:block;padding-left:1em">• $1</span>')
-        // Numbered lists
-        .replace(/^\d+\. (.+)$/gm, '<span style="display:block;padding-left:1em">$1</span>')
+        .replace(/^[\*\-] (.+)$/gm, '<span style="display:block;padding-left:1em;margin:0.2em 0">• $1</span>')
+        // Numbered lists  
+        .replace(/^\d+\. (.+)$/gm, (match, p1, offset, str) => {
+            const num = match.match(/^(\d+)/)[1];
+            return `<span style="display:block;padding-left:1em;margin:0.2em 0"><span style="color:var(--accent);margin-right:0.5em">${num}.</span>${p1}</span>`;
+        })
         // Line breaks
         .replace(/\n/g, '<br>');
 }
 
-// ── MODAL (Architecture / README) ────────────────────────
+// ── MODAL ─────────────────────────────────────────────────
 
 async function generateArchitecture() {
     if (!repoFullName) return;
